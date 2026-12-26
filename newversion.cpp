@@ -44,17 +44,12 @@ const char* fragmentShaderSource = "#version 330 core\n"
 "   FragColor = color;\n"
 "}\n\0";
 
-int GetDuration(HSTREAM h) {
-	QWORD len = BASS_ChannelGetLength(h, BASS_POS_BYTE); // the length in bytes
-	int timeR = BASS_ChannelBytes2Seconds(h, len); // the length in seconds
-	
-	lengthOfSong = timeR;
-	return timeR;
-}
+int PlaybackSeconds(HSTREAM h, QWORD bytes) {
+	if (bytes == static_cast<QWORD>(-1))
+		return 0;
 
-int ConvertTime(int n)
-{	
-	return n / 60;
+	const double seconds = BASS_ChannelBytes2Seconds(h, bytes);
+	return seconds > 0 ? static_cast<int>(seconds) : 0;
 }
 
 int main()
@@ -185,10 +180,8 @@ int main()
 	while (!glfwWindowShouldClose(window))
 	{
 
-		int realPos;
+		int realPos = 0;
 		const int buf = 4096;
-		QWORD trackpos = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
-		realPos = BASS_ChannelBytes2Seconds(stream, trackpos);
 		// Specify the color of the background
 		glClearColor(0.07f, 0.13f, 0.17f, 1.0f);
 		// Clean the back buffer and assign the new color to it
@@ -239,8 +232,10 @@ int main()
 					stream = BASS_StreamCreateFile(FALSE, sFilePath.c_str(), 0, 0, 0);
 					channel = BASS_SampleGetChannel(stream, FALSE);
 					
-					isMediaLoaded = true;
-					GetDuration(stream);
+					isMediaLoaded = stream != 0;
+					lengthOfSong = isMediaLoaded
+						? PlaybackSeconds(stream, BASS_ChannelGetLength(stream, BASS_POS_BYTE))
+						: 0;
 				}
 
 				ImGui::EndMenu();
@@ -308,20 +303,19 @@ int main()
 		ImGui::Text (sSelectedFile.c_str());
 		// Checkbox that appears in the window
 		ImGui::Checkbox("Loop", &loopMedia);
-		// Slider that appears in the window
-		int actTime=ConvertTime(lengthOfSong);
-		
-		std::string s = std::to_string(lengthOfSong);
-		
+		if (isMediaLoaded)
+			realPos = PlaybackSeconds(stream, BASS_ChannelGetPosition(stream, BASS_POS_BYTE));
+
 		ImGui::SetNextItemWidth(ImGui::GetWindowWidth()/1.1);
-		if (ImGui::SliderInt(s.c_str(), &realPos, 0, lengthOfSong)) {
+		if (ImGui::SliderInt("##position", &realPos, 0, lengthOfSong, "")) {
 			QWORD loc;
 			loc = BASS_ChannelSeconds2Bytes(stream, realPos);
 			BASS_ChannelSetPosition(stream, loc, BASS_POS_BYTE);
 			BASS_ChannelPlay(stream, FALSE);
 		}
 		
-		ImGui::Text("%d", realPos);
+		ImGui::Text("%d:%02d / %d:%02d", realPos / 60, realPos % 60,
+			lengthOfSong / 60, lengthOfSong % 60);
 		if (ImGui::SliderInt("Volume", &volume, 0, 100)) {
 			float m = static_cast<float>(volume);
 			BASS_ChannelSetAttribute(stream, BASS_ATTRIB_VOL,volume);
@@ -376,7 +370,7 @@ int main()
 			isMediaPaused = true;
 		}
 
-		if (loopMedia == true && realPos == lengthOfSong) {
+		if (loopMedia && lengthOfSong > 0 && realPos == lengthOfSong) {
 			BASS_ChannelPlay(stream, TRUE);
 
 		}
